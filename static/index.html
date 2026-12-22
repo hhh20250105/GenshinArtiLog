@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>圣遗物手记</title>
+  <link rel="icon" href="/static/icons/15002-0.png">
+  <link rel="stylesheet" href="/static/app.css">
+  <script defer src="/static/lucide.js"></script>
+  <script type="module" src="/static/journal.js"></script>
+</head>
+<body>
+  <header><div class="wrap bar">
+    <div class="brand"><img src="/static/icons/15002-0.png" alt="">圣遗物手记</div>
+    <nav aria-label="主要视图">
+      <button data-page="home"><i data-lucide="layout-dashboard"></i>掉落总览</button>
+      <button data-page="analysis"><i data-lucide="chart-no-axes-combined"></i>数据分析</button>
+      <button data-page="history"><i data-lucide="list-filter"></i>记录明细</button>
+      <button data-page="inbox"><i data-lucide="inbox"></i>待确认<span id="count">0</span></button>
+    </nav>
+    <div class="status"><span id="online">连接中</span>
+      <button class="plain icon" id="output" title="导出筛选结果为 CSV" aria-label="导出 CSV"><i data-lucide="download"></i></button>
+    </div>
+  </div></header>
+  <main class="wrap">
+    <div class="title-row">
+      <h1>掉落总览</h1>
+      <div id="filters">
+        <label class="filter"><i data-lucide="calendar-days"></i><select id="days" aria-label="时间范围">
+          <option value="0">全部时间</option><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="-1">自定义</option>
+        </select></label>
+        <span id="dates" hidden><input type="date" id="from" aria-label="开始日期">至<input type="date" id="to" aria-label="结束日期"></span>
+        <label class="filter"><i data-lucide="layers"></i><select id="set-filter" aria-label="筛选套装"></select></label>
+        <label class="filter"><i data-lucide="star"></i><select id="star-filter" aria-label="筛选星级"><option value="">全部星级</option></select></label>
+        <button class="plain icon" id="unfilter" title="清空筛选" aria-label="清空筛选" hidden><i data-lucide="filter-x"></i></button>
+      </div>
+      <button id="review-all" class="primary" hidden><i data-lucide="list-checks"></i>确认无警告项</button>
+    </div>
+    <section id="summary" aria-label="统计概况"></section>
+    <div id="workspace">
+      <section id="quick" class="panel">
+        <div class="section-title"><h2><i data-lucide="pen-line"></i>快速记录</h2>
+          <button class="plain icon" id="reset" title="重置表单" aria-label="重置表单"><i data-lucide="rotate-ccw"></i></button>
+        </div>
+        <form id="manual"></form>
+      </section>
+      <aside>
+        <section class="panel" id="capture">
+          <div class="section-title"><h2><i data-lucide="scan-line"></i>图像采集</h2><small id="scan-state">本地识别</small></div>
+          <button type="button" id="dropzone">
+            <i data-lucide="image-plus"></i><strong>导入圣遗物截图</strong><span>拖放或粘贴图片</span>
+          </button>
+          <input type="file" multiple accept="image/png,image/jpeg,image/webp,image/bmp" id="photos" hidden>
+          <div id="native" hidden>
+            <button id="background" type="button" class="primary"><i data-lucide="monitor-play"></i><span>原神后台采集</span></button>
+            <div class="native-options">
+              <label class="check"><input type="checkbox" id="auto" checked>结算自动入库</label>
+              <label class="check"><input type="checkbox" id="sound" checked>提示音</label>
+            </div>
+            <small id="native-state"></small>
+          </div>
+          <div class="capture-actions">
+            <button id="stream"><i data-lucide="panels-top-left"></i>浏览器采集</button>
+            <button id="compare"><i data-lucide="git-compare-arrows"></i>背包对比</button>
+          </div>
+        </section>
+        <section class="panel" id="recent">
+          <div class="section-title"><h2><i data-lucide="history"></i>最近掉落</h2>
+            <button class="link plain" data-page="history">全部记录<i data-lucide="chevron-right"></i></button>
+          </div>
+          <div id="latest"></div>
+        </section>
+      </aside>
+    </div>
+    <section id="analysis" hidden></section>
+    <section id="list" hidden></section>
+    <div id="live" hidden><span></span><button class="plain" id="stop"><i data-lucide="circle-stop"></i>停止采集</button></div>
+  </main>
+  <dialog id="editor"><div class="section-title"><h2></h2><button class="plain icon" data-close title="关闭" aria-label="关闭"><i data-lucide="x"></i></button></div><form id="modify"></form></dialog>
+  <dialog id="compare-modal">
+    <div class="section-title"><h2>背包对比</h2><button class="plain icon" data-close title="关闭" aria-label="关闭"><i data-lucide="x"></i></button></div>
+    <form id="good-form">
+      <label>刷本前 · GOOD JSON<input type="file" accept=".json" required id="before"></label>
+      <label>刷本后 · GOOD JSON<input type="file" accept=".json" required id="after"></label>
+      <p id="delta">统计范围：新增的 +0 圣遗物</p>
+      <button class="primary" id="analyze-good">对比背包</button>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

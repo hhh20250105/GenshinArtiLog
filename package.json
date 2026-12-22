@@ -1,0 +1,14 @@
+{
+  "name": "relic-journal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node tools/assets.mjs",
+    "test": "node tests/ui.mjs"
+  },
+  "devDependencies": {
+    "genshin-db": "5.2.17",
+    "lucide": "^0.468.0",
+    "playwright-core": "^1.52.0"
+  }
+}
