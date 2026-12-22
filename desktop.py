@@ -6,22 +6,22 @@ import logging
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QBuffer, QDate, QIODevice, QSettings, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QBuffer, QDate, QIODevice, QSettings, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog, QFrame, QGridLayout,
-    QHBoxLayout, QHeaderView, QMainWindow, QMenu, QMessageBox, QProgressBar, QScrollArea,
-    QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QButtonGroup, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
+    QMainWindow, QMenu, QMessageBox, QProgressBar, QScrollArea, QSizePolicy,
+    QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
 from catalog import ROOT, BY_ID, SETS, SLOTS, STATS, MAINS, SUBS, difference, valid_item
 from collector import Collector, signature
-from desktop_widgets import Editor, STYLE, art, button, date_input, icon, label, options, subtext
+from desktop_widgets import Combo, Editor, Pages, STYLE, Switch, art, button, date_input, icon, label, options, subtext
+from artifact_views import Detail, Inventory, Slots, SOURCES, emblem, name as piece
 import journal_store as store
 
 BASE = Path(sys.executable).parent if getattr(sys, "frozen", False) else ROOT
-SOURCES = {"window":"窗口","manual":"手动","image":"截图","good":"背包对比"}
 
 
 def double(row):
@@ -32,17 +32,13 @@ def rate(count, total):
     return f"{count/total:.1%}" if total else "—"
 
 
-def panel():
+def band(name, horizontal=18, vertical=0):
     frame = QFrame()
-    frame.setObjectName("surface")
+    frame.setObjectName(name)
     content = QHBoxLayout(frame)
-    content.setContentsMargins(16,12,16,12)
-    content.setSpacing(12)
+    content.setContentsMargins(horizontal,vertical,horizontal,vertical)
+    content.setSpacing(10)
     return frame, content
-
-
-def piece(row):
-    return BY_ID[row["setId"]]["pieces"][row["slot"]]
 
 
 class ScanImages(QThread):
@@ -89,112 +85,161 @@ class Desktop(QMainWindow):
         body = QWidget()
         self.setCentralWidget(body)
         layout = QVBoxLayout(body)
-        layout.setContentsMargins(22,15,22,14)
-        layout.setSpacing(12)
-        top = QHBoxLayout()
+        layout.setContentsMargins(0,0,0,0)
+        layout.setSpacing(0)
+        frame, top = band("top",14)
+        top.setSpacing(6)
         logo = label("")
         logo.setPixmap(self.windowIcon().pixmap(44,44))
         top.addWidget(logo)
         top.addWidget(label("圣遗物手记","brand"))
         top.addStretch()
-        self.photo = button("ImagePlus","导入截图",self.open_images)
-        self.export_btn = button("Download","导出 CSV",self.export_file,tool=True)
+        self.tabs = Pages()
+        top.addWidget(self.tabs)
+        top.addStretch()
+        self.photo = button("ImagePlus","导入截图",self.open_images,color="#f6e9cc")
+        self.export_btn = button("Download","导出 CSV",self.export_file,tool=True,color="#f6e9cc")
         top.addWidget(self.photo)
-        top.addWidget(button("GitCompareArrows","背包对比",self.compare))
+        top.addWidget(button("GitCompareArrows","背包对比",self.compare,tool=True,color="#f6e9cc"))
         top.addWidget(self.export_btn)
-        top.addWidget(button("Plus","记录掉落",lambda: self.edit(None)))
-        layout.addLayout(top)
-        frame, capture = panel()
-        self.start = button("MonitorPlay","开始采集",self.toggle,True)
-        self.start.setFixedSize(140,42)
-        capture.addWidget(self.start)
-        info = QVBoxLayout()
-        self.message, self.session = label("","heading"), label("","muted")
-        info.addWidget(self.message)
-        info.addWidget(self.session)
-        capture.addLayout(info,1)
-        self.auto, self.sound = QCheckBox("结算自动入库"), QCheckBox("提示音")
-        for box,key in ((self.auto,"auto"),(self.sound,"sound")):
-            box.setChecked(self.settings.value(key,True,type=bool))
-            self.collector.status(**{key:box.isChecked()})
-            box.toggled.connect(lambda value,k=key:self.preference(k,value))
-            capture.addWidget(box)
+        add = button("Plus","记录掉落",lambda: self.edit(None))
+        add.setObjectName("add")
+        top.addWidget(add)
         layout.addWidget(frame)
-        filters = QHBoxLayout()
-        self.period,self.sets,self.stars,self.mode = (QComboBox() for _ in range(4))
+        self.metrics = []
+        self.summary, metrics = band("metrics",8,8)
+        metrics.setSpacing(0)
+        for title,shape,color in [("掉落总数",0,"#368173"),("双暴","critRate","#bd5963"),
+                                  ("初始四词条","four","#7867af"),("标记出货","wish","#bd8029")]:
+            if self.metrics:
+                line = QFrame()
+                line.setObjectName("divider")
+                line.setFixedSize(1,36)
+                metrics.addWidget(line)
+            cell = QHBoxLayout()
+            cell.setSpacing(10)
+            cell.addStretch()
+            mark = label("")
+            badge = emblem(shape,color).scaled(72,72,Qt.KeepAspectRatio,Qt.SmoothTransformation)
+            badge.setDevicePixelRatio(2)
+            mark.setPixmap(badge)
+            cell.addWidget(mark)
+            stack = QVBoxLayout()
+            stack.setSpacing(0)
+            heading = label(title,"muted")
+            stack.addWidget(heading)
+            numbers = QHBoxLayout()
+            numbers.setSpacing(5)
+            # Measure a five-digit count and full rate before poll() fills in the values.
+            n,unit,percent = label("00000","number"),label("件","muted"),label("100.0%","muted")
+            percent.setFixedWidth(percent.sizeHint().width())
+            heading.setMinimumWidth(sum(w.sizeHint().width() for w in (n,unit,percent)) + 2*numbers.spacing())
+            numbers.addWidget(n)
+            numbers.addWidget(unit)
+            numbers.addStretch()
+            numbers.addWidget(percent)
+            stack.addLayout(numbers)
+            cell.addLayout(stack)
+            cell.addStretch()
+            metrics.addLayout(cell,1)
+            self.metrics.append((n,percent))
+        layout.addWidget(self.summary)
+        self.filters, filters = band("filters",16,4)
+        self.slots = Slots()
+        filters.addWidget(self.slots)
+        filters.addStretch()
+        self.period,self.sets,self.stars,self.mode = Combo(),Combo("sets"),Combo("stars"),Combo()
         options(self.period,[("全部时间",0),("今天",1),("近 7 天",7),("近 30 天",30),("自定义",-1)])
         self.since = date_input(QDate.currentDate().addDays(-6))
         self.until = date_input(QDate.currentDate())
         options(self.sets,[("全部套装",0)]+[(a["name"],a["id"]) for a in SETS])
         options(self.stars,[("全部星级",0)]+[(f"{i} 星",i) for i in range(5,0,-1)])
         options(self.mode,[("全部记录",0),("标记出货",1),("双暴",2),("初始四词条",3),("未记副词条",4)])
-        for field in (self.period,self.since,self.until,self.sets,self.stars,self.mode):
+        for field in (self.period,self.sets,self.stars,self.mode):
             filters.addWidget(field)
-            if isinstance(field,QComboBox):
-                field.currentIndexChanged.connect(self.render)
-            else:
-                field.dateChanged.connect(self.render)
+            field.currentIndexChanged.connect(self.render)
+        self.slots.currentChanged.connect(self.render)
         filters.addWidget(button("FilterX","重置筛选",self.reset,tool=True))
-        filters.addStretch()
-        layout.addLayout(filters)
-        self.metrics = []
-        frame, metrics = panel()
-        for title,shape,color in [("掉落总数","Layers","#077763"),("双暴","Crosshair","#cb505a"),
-                                  ("初始四词条","ListPlus","#626bbc"),("标记出货","Sparkles","#bc770e")]:
-            mark = label("")
-            mark.setPixmap(icon(shape,color).pixmap(23,23))
-            metrics.addWidget(mark)
-            stack = QVBoxLayout()
-            stack.setSpacing(0)
-            stack.addWidget(label(title,"muted"))
-            numbers = QHBoxLayout()
-            n,percent = label("0","number"),label("","muted")
-            numbers.addWidget(n)
-            numbers.addWidget(percent)
-            numbers.addStretch()
-            stack.addLayout(numbers)
-            metrics.addLayout(stack,1)
-            self.metrics.append((n,percent))
-        layout.addWidget(frame)
-        self.tabs = QTabWidget()
-        self.tables = []
-        for title,shape in (("掉落记录","List"),("待确认","Inbox")):
-            page = QWidget()
-            stack = QVBoxLayout(page)
-            table = QTableWidget(0,6)
-            table.setHorizontalHeaderLabels(["日期","圣遗物","星级","主词条","副词条","来源"])
-            table.verticalHeader().hide()
-            table.verticalHeader().setMinimumSectionSize(62)
-            table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-            table.setIconSize(QSize(42,42))
-            table.setShowGrid(False)
-            table.setSelectionBehavior(QAbstractItemView.SelectRows)
-            table.setSelectionMode(QAbstractItemView.SingleSelection)
-            table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-            table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft|Qt.AlignVCenter)
-            for col,width in enumerate([112,219,64,140,250,94]):
-                table.setColumnWidth(col,width)
-            table.horizontalHeader().setSectionResizeMode(4,QHeaderView.Stretch)
-            table.cellDoubleClicked.connect(lambda:self.edit(self.selected()))
-            table.itemSelectionChanged.connect(self.actions)
-            self.tables.append(table)
-            stack.addWidget(table)
-            self.tabs.addTab(page,icon(shape),title)
+        layout.addWidget(self.filters)
+        self.dates, dates = band("dates",16,3)
+        dates.addStretch()
+        dates.addWidget(self.since)
+        dates.addWidget(label("至","muted"))
+        dates.addWidget(self.until)
+        for field in (self.since,self.until):
+            field.dateChanged.connect(self.render)
+        layout.addWidget(self.dates)
+
+        frame, workspace = band("workspace",16)
+        workspace.setContentsMargins(16,0,16,12)
+        shelf = QFrame()
+        shelf.setObjectName("inventory")
+        left = QVBoxLayout(shelf)
+        left.setContentsMargins(10,6,10,9)
+        left.setSpacing(4)
+        toolbar = QHBoxLayout()
+        self.note = label("","note")
+        self.note.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Preferred)
+        toolbar.addSpacing(6)
+        toolbar.addWidget(self.note,1)
+        self.views = QButtonGroup(self)
+        for i,(shape,title) in enumerate((("LayoutGrid","图鉴网格"),("List","词条列表"))):
+            view = button(shape,title,None,tool=True,color="#fff2d3")
+            view.setCheckable(True)
+            self.views.addButton(view,i)
+            toolbar.addWidget(view)
+        self.views.button(int(self.settings.value("list",False,type=bool))).setChecked(True)
+        left.addLayout(toolbar)
+        self.inventory = Inventory()
+        self.inventory.tiles = self.views.checkedId()==0
+        self.views.idClicked.connect(self.switch_view)
+        self.inventory.doubleClicked.connect(lambda:self.edit(self.selected()))
+        self.inventory.selectionModel().currentChanged.connect(self.actions)
+        self.selection = [None,None]
+        left.addWidget(self.inventory)
         self.charts = QScrollArea()
         self.charts.setWidgetResizable(True)
-        self.tabs.addTab(self.charts,icon("ChartNoAxesCombined"),"数据分析")
-        layout.addWidget(self.tabs,1)
-        footer = QHBoxLayout()
-        self.note = label("","muted")
-        footer.addWidget(self.note)
-        footer.addStretch()
-        self.mark = button("Sparkles","标记出货",self.toggle_hit)
-        self.edit_btn = button("Pencil","修改",lambda:self.edit(self.selected()))
-        self.delete_btn = button("Trash2","删除选中记录",self.delete,tool=True)
+        left.addWidget(self.charts)
+        workspace.addWidget(shelf, 7)
+
+        self.details = QFrame()
+        self.details.setObjectName("details")
+        self.details.setMaximumWidth(475)
+        right = QVBoxLayout(self.details)
+        right.setContentsMargins(0,0,0,0)
+        right.setSpacing(0)
+        self.detail = Detail()
+        right.addWidget(self.detail,1)
+        frame_btn, footer = band("actions",10,9)
+        self.mark = button("Sparkles","标记出货",self.toggle_hit,color="#ad701e")
+        self.edit_btn = button("Pencil","修改",lambda:self.edit(self.selected()),True)
+        self.delete_btn = button("Trash2","删除选中记录",self.delete,tool=True,color="#ac5449")
         self.accept_btn = button("CircleCheck","核对入库",lambda:self.edit(self.selected()),True)
-        for b in (self.mark,self.edit_btn,self.accept_btn,self.delete_btn):
+        footer.addWidget(self.delete_btn)
+        footer.addStretch()
+        for b in (self.mark,self.edit_btn,self.accept_btn):
             footer.addWidget(b)
-        layout.addLayout(footer)
+        right.addWidget(frame_btn)
+        workspace.addWidget(self.details,4)
+        layout.addWidget(frame,1)
+
+        frame, capture = band("capture",18,9)
+        self.start = button("MonitorPlay","开始采集",self.toggle,True)
+        self.start.setFixedSize(136,40)
+        capture.addWidget(self.start)
+        info = QVBoxLayout()
+        info.setSpacing(1)
+        self.message, self.session = label("","heading"), label("","muted")
+        info.addWidget(self.message)
+        info.addWidget(self.session)
+        capture.addLayout(info,1)
+        self.auto, self.sound = Switch("结算自动入库"), Switch("提示音")
+        for box,key in ((self.auto,"auto"),(self.sound,"sound")):
+            box.setChecked(self.settings.value(key,True,type=bool))
+            self.collector.status(**{key:box.isChecked()})
+            box.toggled.connect(lambda value,k=key:self.preference(k,value))
+            capture.addWidget(box)
+        layout.addWidget(frame)
         self.tabs.currentChanged.connect(self.render)
         QShortcut(QKeySequence.Paste,self,activated=self.paste)
         self.timer = QTimer(self)
@@ -217,9 +262,10 @@ class Desktop(QMainWindow):
         status = self.collector.status()
         running = status["running"]
         caption = "停止采集" if running else "开始采集"
-        self.start.setText(caption)
+        if caption!=self.start.text():
+            self.start.setText(caption)
+            self.start.setIcon(icon("Square" if running else "MonitorPlay","#fff2d5"))
         self.start.setEnabled(status["message"]!="正在停止")
-        self.start.setIcon(icon("Square" if running else "MonitorPlay","white"))
         self.message.setText(status["message"] if running or status["message"]!="未开启" else "后台采集未开启")
         detail = f"本次入库 {status['saved']} 件    待确认 {status['pending']} 件"
         if status["resolution"] and running:
@@ -228,16 +274,24 @@ class Desktop(QMainWindow):
         if self.tray:
             self.tray_toggle.setText(caption)
             self.tray_toggle.setEnabled(self.start.isEnabled())
-            self.tray.setToolTip("圣遗物手记  ·  "+self.message.text()+"\n"+detail)
-            self.tray.setIcon(art(15001 if running else 15002,0))
+            tooltip = "圣遗物手记  ·  "+self.message.text()+"\n"+detail
+            if self.tray.toolTip()!=tooltip:
+                self.tray.setToolTip(tooltip)
+            tray_icon = art(15001 if running else 15002,0)
+            if self.tray.icon().cacheKey()!=tray_icon.cacheKey():
+                self.tray.setIcon(tray_icon)
         stamp = self.db.stat().st_mtime_ns, date.today(), status["revision"]
         if stamp != self.stamp:
             self.rows = store.records(self.db)
             self.stamp = stamp
             self.render()
 
+    def switch_view(self, index):
+        self.inventory.arrange(index==0)
+        self.settings.setValue("list",index==1)
+
     def reset(self):
-        for box in (self.period,self.sets,self.stars,self.mode):
+        for box in (self.period,self.sets,self.stars,self.mode,self.slots):
             box.setCurrentIndex(0)
 
     def render(self):
@@ -245,12 +299,15 @@ class Desktop(QMainWindow):
         start = self.since.date().toString(Qt.ISODate) if span==-1 else (
             QDate.currentDate().addDays(1-span).toString(Qt.ISODate) if span else "")
         end = self.until.date().toString(Qt.ISODate) if span==-1 else ""
-        for widget in (self.since,self.until):
-            widget.setVisible(span==-1)
+        index = self.tabs.currentIndex()
+        self.dates.setVisible(index!=1 and span==-1)
+        self.summary.setVisible(index!=1)
+        self.filters.setVisible(index!=1)
+        slot = self.slots.currentIndex()-1
         group,stars,mode = self.sets.currentData(), self.stars.currentData(), self.mode.currentData()
         rows = [r for r in self.rows if not r["pending"] and r["date"]>=start and
                 (not end or r["date"]<=end) and (not group or r["setId"]==group)
-                and (not stars or r["stars"]==stars)]
+                and (slot<0 or r["slot"]==slot) and (not stars or r["stars"]==stars)]
         mode_filter = [lambda r:True,lambda r:r["hit"],double,lambda r:len(r["subs"])==4,lambda r:not r["subs"]]
         self.results = [r for r in rows if mode_filter[mode](r)]
         self.pending = [r for r in self.rows if r["pending"]]
@@ -259,78 +316,57 @@ class Desktop(QMainWindow):
                   (sum(len(r["subs"])==4 for r in rows),known),(sum(r["hit"] for r in rows),len(rows))]
         for (n,percent),(count,total) in zip(self.metrics,totals):
             n.setText(str(count))
-            percent.setText("件" if total is None else "件   "+rate(count,total))
+            percent.setText("" if total is None else rate(count,total))
             percent.setToolTip("" if total is None else f"样本 {total} 件")
         self.tabs.setTabText(1,f"待确认  {len(self.pending)}")
-        index = self.tabs.currentIndex()
-        self.mode.setEnabled(index==0)
+        self.mode.setVisible(index==0)
         self.export_btn.setEnabled(index!=1 and bool(self.results if index==0 else rows))
         self.stats_rows = rows
+        self.inventory.setVisible(index!=2)
+        self.charts.setVisible(index==2)
+        for view in self.views.buttons():
+            view.setVisible(index!=2)
         if index==2:
             self.plot(rows)
             self.note.setText(f"共 {len(rows)} 件，其中 {known} 件已记录副词条")
         else:
             entries = self.pending if index==1 else self.results
-            self.fill_table(self.tables[index],entries)
-            self.note.setText(("待确认" if index else "已记录")+f" {len(entries)} 件")
+            self.inventory.empty = "暂无待确认记录" if index else (
+                "没有符合筛选条件的记录" if len(self.rows)>len(self.pending) else "暂无掉落记录")
+            self.inventory.replace(entries,self.selection[index])
+            self.note.setText(("待确认" if index else "已记录")+f"  {len(entries)} 件")
         self.actions()
 
-    def fill_table(self, table, rows):
-        previous = table.item(table.currentRow(),0)
-        uid = previous.data(Qt.UserRole) if previous else None
-        table.setUpdatesEnabled(False)
-        table.blockSignals(True)
-        table.setRowCount(len(rows))
-        for i,row in enumerate(rows):
-            group = BY_ID[row["setId"]]
-            name = piece(row)+"\n"+group["name"]+" · "+SLOTS[row["slot"]]
-            subs = subtext(row["subs"]) or "未记录"
-            if row.get("inactive"):
-                subs += "\n待激活："+subtext(row["inactive"])
-            if row.get("warning"):
-                subs += "\n"+row["warning"]
-            values = [row["date"],name,str(row["stars"])+" ★",STATS.get(row["main"],"待补充"),
-                      subs,SOURCES.get(row["source"],"")]
-            for col,text in enumerate(values):
-                cell = QTableWidgetItem(text)
-                cell.setData(Qt.UserRole,row["id"])
-                cell.setToolTip(text)
-                if col==1:
-                    cell.setIcon(art(row["setId"],row["slot"]))
-                if col==5 and row["hit"]:
-                    cell.setIcon(icon("Sparkles","#c67e10"))
-                table.setItem(i,col,cell)
-        if rows:
-            table.selectRow(next((i for i,r in enumerate(rows) if r["id"]==uid),0))
-        table.blockSignals(False)
-        table.setUpdatesEnabled(True)
-
     def selected(self):
-        index = self.tabs.currentIndex()
-        if index not in (0,1):
-            return
-        i = self.tables[index].currentRow()
-        rows = self.pending if index else self.results
-        return rows[i] if 0<=i<len(rows) else None
+        i = self.inventory.currentIndex().row()
+        rows = self.inventory.drops.rows
+        if self.tabs.currentIndex()!=2 and 0<=i<len(rows):
+            return rows[i]
 
     def actions(self):
         row = self.selected()
-        self.mark.setText("取消出货" if row and row["hit"] else "标记出货")
-        for w in (self.mark,self.edit_btn,self.delete_btn,self.accept_btn):
-            w.setEnabled(bool(row))
-            w.setVisible(self.tabs.currentIndex()!=2)
-        self.accept_btn.setVisible(self.tabs.currentIndex()==1)
-        self.edit_btn.setVisible(self.tabs.currentIndex()==0)
+        self.details.setVisible(bool(row))
+        self.detail.display(row)
+        if row:
+            self.selection[self.tabs.currentIndex()] = row["id"]
+            self.mark.setText("取消出货" if row["hit"] else "标记出货")
+            self.accept_btn.setVisible(row["pending"])
+            self.edit_btn.setVisible(not row["pending"])
 
     def plot(self, rows):
         page = QWidget()
-        page.setStyleSheet("background:white")
-        grid = QGridLayout(page)
+        page.setObjectName("analysis")
+        grid = QHBoxLayout(page)
         grid.setContentsMargins(16,14,16,14)
-        grid.setHorizontalSpacing(34)
-        grid.setVerticalSpacing(18)
+        grid.setSpacing(34)
+        columns = [QVBoxLayout(), QVBoxLayout()]
+        for column in columns:
+            column.setSpacing(20)
+            grid.addLayout(column,1)
         def chart(index,title,pairs,total,color):
             lines = QGridLayout()
+            lines.setHorizontalSpacing(10)
+            lines.setVerticalSpacing(7)
             lines.addWidget(label(title,"heading"),0,0,1,4)
             for i,(name,count) in enumerate(pairs,1):
                 lines.addWidget(label(name),i,0)
@@ -347,7 +383,7 @@ class Desktop(QMainWindow):
             if not pairs:
                 lines.addWidget(label("暂无样本","muted"),1,0)
             lines.setColumnStretch(1,1)
-            grid.addLayout(lines,index//2,index%2,Qt.AlignTop)
+            columns[index%2].addLayout(lines)
         chart(0,"部位分布",[(s,sum(r["slot"]==i for r in rows)) for i,s in enumerate(SLOTS)],len(rows),"#13937b")
         groups = {r["setId"] for r in rows}
         chart(1,"套装分布",sorted([(BY_ID[k]["name"],sum(r["setId"]==k for r in rows)) for k in groups],
@@ -358,6 +394,8 @@ class Desktop(QMainWindow):
             parts = [r for r in rows if r["slot"]==i]
             chart(i+1,SLOTS[i]+" · 主词条",[(STATS[k],sum(r["main"]==k for r in parts))
                                           for k in MAINS[i]],len(parts),"#13937b")
+        for column in columns:
+            column.addStretch()
         self.charts.setWidget(page)
 
     def edit(self,row):

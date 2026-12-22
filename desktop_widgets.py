@@ -1,54 +1,163 @@
 from functools import lru_cache
 import json
 
-from PySide6.QtCore import QDate, QSize, Qt
-from PySide6.QtGui import QDoubleValidator, QIcon, QPixmap
+from PySide6.QtCore import QDate, QEasingCurve, QPoint, QRectF, QSize, Qt, QVariantAnimation
+from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QFormLayout, QGridLayout,
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton, QToolButton, QVBoxLayout,
+    QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QFormLayout, QGridLayout, QTabBar,
+    QHBoxLayout, QLabel, QLineEdit, QListView, QMessageBox, QPushButton, QStyle,
+    QStyledItemDelegate, QToolButton, QVBoxLayout,
 )
 
 from catalog import ROOT, BY_ID, SETS, SLOTS, MAINS, STATS, SUBS, valid_item
 
 ICONS = json.loads((ROOT / "static/desktop-icons.json").read_text(encoding="utf-8"))
 STYLE = """
-QWidget {font-family:"Microsoft YaHei UI"; font-size:14px; color:#223c37;}
-QMainWindow,QDialog {background:#f3f7f7;}
-QFrame#surface {background:white; border:1px solid #dde6e4; border-radius:7px;}
+QWidget {font-family:"Microsoft YaHei UI"; font-size:14px; color:#3d4859;}
+QMainWindow,QDialog {background:#f1f0eb;}
+QFrame#top {background:#343f51; border-bottom:2px solid #d8bd88;}
+QFrame#metrics {background:#fcfbf7; border-bottom:1px solid #dfdbd1;}
+QFrame#capture {background:#fcfbf7; border-top:1px solid #d7d2c6;}
+QFrame#inventory {background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #46536c,stop:1 #436667); border-radius:16px;}
+QFrame#details,QWidget#analysis {background:#faf8f2;}
+QFrame#divider {background:#e2ded3;}
 QLabel#brand {font-size:21px; font-weight:bold;}
+#top QLabel#brand {color:#ffedbf;}
 QLabel#heading {font-size:16px; font-weight:bold;}
-QLabel#number {font-family:"Segoe UI"; font-weight:600; font-size:26px;}
-QLabel#muted {font-size:13px; color:#647976;}
-QLabel#alert {font-size:13px; color:#9d5d11;}
+QLabel#number {font-family:"Segoe UI"; font-weight:bold; font-size:25px;}
+QLabel#muted {font-size:13px; color:#6c7583;}
+QLabel#note {color:#ffefcf; font-weight:bold;}
+QLabel#alert {font-size:13px; color:#a05328;}
 QPushButton,QToolButton,QComboBox,QLineEdit,QDateEdit {
- background:white; border:1px solid #cfddda; border-radius:5px; padding:5px 10px; min-height:22px;}
-QPushButton:hover,QToolButton:hover,QComboBox:hover {background:#f1faf8; border-color:#77b7ab;}
-QPushButton:pressed,QToolButton:checked {color:#006e60; background:#e2f4ed; border-color:#048170;}
-QPushButton#primary {background:#087966; color:white; font-weight:600; border:1px solid #087966;}
-QPushButton#primary:hover {background:#056353;}
-QPushButton#stop {background:#fff3ef; color:#af3a30; border-color:#dfb5a8;}
-QPushButton:disabled,QComboBox:disabled,QLineEdit:disabled {background:#f2f5f4;color:#94a29f;}
-QComboBox {padding-right:20px;}
-QComboBox QAbstractItemView {background:white; selection-background-color:#e6f5ee; selection-color:#096e60;}
+ background:#fffefa; border:1px solid #d9d6cc; border-radius:6px; padding:5px 10px; min-height:22px;}
+QPushButton {border-radius:17px; padding:5px 13px; font-weight:bold;}
+QPushButton[tool="true"] {padding:5px 0px;}
+QPushButton:hover,QToolButton:hover,QComboBox:hover,QDateEdit:hover,QLineEdit:focus,QPushButton:focus {
+ background:#fffaf0; border-color:#c59950;}
+QPushButton:pressed,QToolButton:checked {color:#855a27; background:#fff2d5; border-color:#c79644;}
+QPushButton#primary {background:#42536a; color:#fff7e3; border-color:#42536a;}
+QPushButton#primary:hover {background:#546a81; border-color:#dfb760;}
+QPushButton#primary:pressed {background:#2c3846;}
+#top QPushButton,#inventory QPushButton {background:transparent; color:#eeeade; border-color:transparent;}
+#top QPushButton:hover,#inventory QPushButton:hover {background:#536479; border-color:#e7d4ab;}
+#top QPushButton#add {background:#f7ebcf; color:#3d4859;}
+#top QPushButton#add:hover {background:white;}
+#inventory QPushButton:checked {background:rgba(255,255,255,38); border-color:#fff3d9;}
+QPushButton:disabled,QComboBox:disabled,QLineEdit:disabled {background:#eeece6; color:#838791;}
+#top QPushButton:disabled {color:#949eaa;}
+QComboBox {padding-right:22px; combobox-popup:0;}
+QComboBox:on {background:#fff9e9; border-color:#c49a53;}
+QComboBox::drop-down,QDateEdit::drop-down {border:none; width:24px;}
+QListView#choices {background:#fffdf8; border:1px solid #d9c7a4; border-radius:8px; padding:4px; outline:none;}
 QCheckBox {spacing:7px;}
-QTabWidget::pane {background:white; border:1px solid #dce5e3; border-radius:6px;}
-QTabBar::tab {padding:11px 17px; background:transparent; color:#5b706d; border-bottom:3px solid transparent;}
-QTabBar::tab:selected {font-weight:bold; color:#087966; border-bottom-color:#087966;}
-QTableWidget {border:0; background:white; outline:0; selection-background-color:#e4f6f0; selection-color:#153f37;}
-QTableWidget::item {border-bottom:1px solid #ebf0ee; padding:4px 6px;}
-QHeaderView::section {background:#f3f7f6; color:#57706c; border:0; padding:9px 6px; font-size:13px;}
-QScrollArea {border:none; background:white;}
-QMenu {background:white; border:1px solid #d5e4df; padding:4px;}
+QTabBar::tab {background:transparent; color:#c9d0d9; font-size:15px; font-weight:bold;}
+QTabBar::tab:hover {color:white; background:#3f4c61;}
+QTabBar::tab:selected {color:#ffe5a7;}
+QListView#drops {background:transparent; outline:none; border:none;}
+QScrollArea {border:none; background:#faf8f2;}
+QScrollBar:vertical {border:none; background:transparent; width:10px; margin:2px;}
+QScrollBar::handle:vertical {background:#c0b7a5; min-height:28px; border-radius:3px;}
+QScrollBar::handle:vertical:hover {background:#d6ad66;}
+QScrollBar::handle:vertical:disabled {background:transparent;}
+QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0;}
+QScrollBar::add-page:vertical,QScrollBar::sub-page:vertical {background:transparent;}
+QMenu {background:#fffefa; border:1px solid #d5cdbb; padding:4px;}
 QMenu::item {padding:7px 25px;}
-QMenu::item:selected {background:#e2f4ed;}
-QToolTip {background:#143c35; color:white;border:0; padding:5px;}
+QMenu::item:selected {background:#f5ebd3;}
+QToolTip {background:#354052; color:#fff8e8; border:1px solid #d9c194; padding:5px;}
 """
 
 
+def motion(parent, duration, update):
+    animation = QVariantAnimation(parent)
+    animation.setDuration(duration)
+    animation.setEasingCurve(QEasingCurve.OutCubic)
+    animation.valueChanged.connect(update)
+    return animation
+
+
+def animate(animation, start, end):
+    animation.stop()
+    animation.setStartValue(float(start))
+    animation.setEndValue(float(end))
+    animation.start()
+
+
+class Switch(QCheckBox):
+    def __init__(self, text):
+        super().__init__(text)
+        self.setCursor(Qt.PointingHandCursor)
+        self.position = 0
+        self.animation = motion(self, 150, self.move_knob)
+        self.toggled.connect(self.slide)
+
+    def slide(self, checked):
+        if self.isVisible():
+            animate(self.animation, self.position, checked)
+        else:
+            self.move_knob(float(checked))
+
+    def move_knob(self, position):
+        self.position = position
+        self.update()
+
+    def sizeHint(self):
+        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 50, 30)
+
+    def hitButton(self, point):
+        return self.rect().contains(point)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        y = self.height()/2 - 10
+        p.setPen(QPen(QColor("#b98b44"), 1) if self.hasFocus() else Qt.NoPen)
+        p.setBrush(QColor("#378172" if self.isChecked() else "#88909c"))
+        p.drawRoundedRect(QRectF(1,y,36,20),10,10)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#fffaf1"))
+        p.drawEllipse(QRectF(4+16*self.position,y+3,14,14))
+        p.setPen(QColor("#414e61"))
+        p.drawText(self.rect().adjusted(45,0,0,0), Qt.AlignVCenter, self.text())
+
+
+class Pages(QTabBar):
+    def __init__(self):
+        super().__init__()
+        self.setDrawBase(False)
+        self.setUsesScrollButtons(False)
+        self.setExpanding(False)
+        self.setCursor(Qt.PointingHandCursor)
+        for name, title in (("BookOpen","掉落记录"),("Inbox","待确认"),("ChartNoAxesCombined","数据分析")):
+            self.addTab(icon(name, "#f4e4c1"), title)
+        self.position = 0
+        self.animation = motion(self, 210, self.move_line)
+        self.currentChanged.connect(lambda i: animate(self.animation,self.position,i))
+
+    def tabSizeHint(self, index):
+        return QSize(112, 58)
+
+    def move_line(self, position):
+        self.position = position
+        self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.translate(self.tabRect(0).width()*(self.position+.5), self.height()-5)
+        p.setPen(QPen(QColor("#ffe1a4"), 2))
+        p.drawLine(-48,0,-8,0)
+        p.drawLine(8,0,48,0)
+        p.rotate(45)
+        p.fillRect(-3,-3,6,6,QColor("#ffe1a4"))
+
+
 @lru_cache(None)
-def icon(name, color="#207568"):
+def icon(name, color="#45536a"):
     pix = QPixmap()
-    pix.loadFromData(ICONS[name].replace("currentColor",color).encode(), "SVG")
+    svg = ICONS[name].replace("currentColor",color).replace('width="24" height="24"', 'width="64" height="64"')
+    pix.loadFromData(svg.encode(), "SVG")
     return QIcon(pix)
 
 
@@ -64,18 +173,108 @@ def label(text, role=""):
     return widget
 
 
-def button(name, text, click, primary=False, tool=False):
+class ChoiceDelegate(QStyledItemDelegate):
+    def sizeHint(self,option,index):
+        size = super().sizeHint(option,index)
+        size.setHeight(38 if self.parent().kind=="sets" else 34)
+        return size
+
+    def paint(self,p,option,index):
+        combo = self.parent()
+        checked = index.row()==combo.currentIndex()
+        active = option.state & QStyle.State_Selected
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        rect = option.rect.adjusted(0,1,0,-1)
+        if checked or active:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#f6e8c7" if checked else "#eeefec"))
+            p.drawRoundedRect(rect,5,5)
+        area = rect.adjusted(8,0,-24,0)
+        key = index.data(Qt.UserRole)
+        title = index.data()
+        color = "#80571f" if checked else "#3d4859"
+        if combo.kind=="sets" and key:
+            slot = next(i for i,name in enumerate(BY_ID[key]["pieces"]) if name)
+            art(key,slot).paint(p,area.left()-3,rect.center().y()-14,28,28)
+            area.adjust(30,0,0,0)
+        elif combo.kind=="stars" and key:
+            title = "★"*key
+            color = "#b87a18"
+        p.setPen(QColor(color))
+        p.drawText(area,Qt.AlignVCenter|Qt.AlignLeft,title)
+        if checked:
+            icon("Check","#96651e").paint(p,rect.right()-20,rect.center().y()-8,16,16)
+        p.restore()
+
+
+class Combo(QComboBox):
+    def __init__(self,kind=None):
+        super().__init__()
+        self.kind = kind
+        self.setCursor(Qt.PointingHandCursor)
+        view = QListView()
+        view.setObjectName("choices")
+        view.setCursor(Qt.PointingHandCursor)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        view.setVerticalScrollMode(QListView.ScrollPerPixel)
+        self.setView(view)
+        self.setItemDelegate(ChoiceDelegate(self))
+        self.setMaxVisibleItems(8)
+        popup = view.window()
+        # Windows needs a frameless popup to composite the transparent corners.
+        popup.setWindowFlags(popup.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        popup.setAttribute(Qt.WA_TranslucentBackground)
+
+    def showPopup(self):
+        if not self.count():
+            return
+        super().showPopup()
+        view = self.view()
+        popup = view.window()
+        screen = self.screen().availableGeometry()
+        origin = self.mapToGlobal(QPoint())
+        width = max(self.width(),view.sizeHintForColumn(0)+(86 if self.kind=="sets" else 46))
+        x = max(screen.left(),min(origin.x(),screen.right()-width+1))
+        y = origin.y()+self.height()+5
+        above = origin.y()-screen.top()-5
+        below = screen.bottom()+1-y
+        height = min(popup.height(),max(above,below))
+        if height>below:
+            y = origin.y()-height-5
+        popup.setGeometry(x,y,width,height)
+        view.scrollTo(view.currentIndex())
+
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.translate(self.width()-14,self.height()//2)
+        if self.view().isVisible():
+            p.rotate(180)
+        icon("ChevronDown").paint(p,-8,-8,16,16)
+
+
+class Calendar(QDateEdit):
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        icon("ChevronDown").paint(p,self.width()-22,self.height()//2-8,16,16)
+
+
+def button(name, text, click, primary=False, tool=False, color=None):
     widget = QPushButton("" if tool else text)
-    widget.setIcon(icon(name, "#ffffff" if primary else "#237365"))
+    widget.setIcon(icon(name, color or ("#fff2d5" if primary else "#45536a")))
     widget.setIconSize(QSize(18,18))
     widget.setCursor(Qt.PointingHandCursor)
     if tool:
+        widget.setProperty("tool",True)
         widget.setToolTip(text)
         widget.setAccessibleName(text)
-        widget.setFixedWidth(38)
+        widget.setFixedWidth(34)
     if primary:
         widget.setObjectName("primary")
-    widget.clicked.connect(click)
+    if click:
+        widget.clicked.connect(click)
     return widget
 
 
@@ -89,7 +288,7 @@ def options(combo, pairs, value=None):
 
 
 def date_input(value):
-    widget = QDateEdit(value)
+    widget = Calendar(value)
     widget.setCalendarPopup(True)
     widget.setMaximumDate(QDate.currentDate())
     widget.setDisplayFormat("yyyy-MM-dd")
@@ -120,7 +319,7 @@ class Editor(QDialog):
         if self.row.get("warning"):
             layout.addWidget(label(self.row["warning"], "alert"))
         choose = QHBoxLayout()
-        self.sets, self.stars = QComboBox(), QComboBox()
+        self.sets, self.stars = Combo("sets"), Combo("stars")
         options(self.sets, [(a["name"],a["id"]) for a in SETS], self.row["setId"])
         choose.addWidget(self.sets, 2)
         choose.addWidget(self.stars, 1)
@@ -130,6 +329,7 @@ class Editor(QDialog):
         for i,name in enumerate(SLOTS):
             part = QToolButton()
             part.setCheckable(True)
+            part.setCursor(Qt.PointingHandCursor)
             part.setText(name)
             part.setFixedSize(92,85)
             part.setIconSize(QSize(48,48))
@@ -138,7 +338,7 @@ class Editor(QDialog):
             parts.addWidget(part)
         self.parts.button(self.row["slot"]).setChecked(True)
         layout.addLayout(parts)
-        self.main = QComboBox()
+        self.main = Combo()
         primary = QFormLayout()
         primary.addRow("主词条",self.main)
         layout.addLayout(primary)
@@ -148,7 +348,7 @@ class Editor(QDialog):
         found = list(self.row["subs"].items())
         for i in range(4):
             key,val = found[i] if i<len(found) else (None,None)
-            combo, value = QComboBox(), QLineEdit()
+            combo, value = Combo(), QLineEdit()
             options(combo, [("未记录",None)]+[(v,k) for k,v in SUBS.items()], key)
             value.setValidator(QDoubleValidator(.1,9999,1,self))
             value.setPlaceholderText("数值选填")
@@ -163,7 +363,7 @@ class Editor(QDialog):
         if self.row.get("inactive"):
             layout.addWidget(label("待激活："+subtext(self.row["inactive"]), "muted"))
         bottom = QHBoxLayout()
-        self.hit = QCheckBox("标记出货")
+        self.hit = Switch("标记出货")
         self.hit.setChecked(self.row.get("hit",False))
         bottom.addWidget(self.hit)
         bottom.addStretch()
