@@ -3,6 +3,7 @@ from importlib.util import find_spec
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 if not find_spec("PySide6"):
     raise unittest.SkipTest("Desktop dependencies not installed")
@@ -12,7 +13,7 @@ from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFrame
 
-from desktop import Desktop, STYLE
+from desktop import Desktop, STYLE, ToneDialog
 from journal_store import add_records, initialize
 
 
@@ -61,6 +62,26 @@ class DesktopTest(unittest.TestCase):
         self.assertFalse(win.details.isVisible())
         win.reset()
         self.assertEqual(len(win.results),38)
+
+    def test_tone_preferences(self):
+        win = self.win
+        self.assertEqual(win.collector.status()["saved_tone"],"system")
+        dialog = ToneDialog(win,win.saved_tone,win.pending_tone)
+        dialog.saved.setCurrentIndex(dialog.saved.findData("jade"))
+        with patch("desktop_widgets.play_tone") as play:
+            dialog.preview(dialog.pending)
+            play.assert_called_once_with("jade")
+        dialog.pending.setCurrentIndex(dialog.pending.findData("wood"))
+        with patch("desktop.ToneDialog",return_value=dialog), patch.object(dialog,"exec",return_value=0):
+            win.configure_tones()
+        self.assertEqual(win.saved_tone,"system")
+        with patch("desktop.ToneDialog",return_value=dialog), patch.object(dialog,"exec",return_value=1):
+            win.configure_tones()
+        win.settings.sync()
+        reopened = Desktop(win.db)
+        self.addCleanup(reopened.shutdown)
+        self.assertEqual(reopened.collector.status()["saved_tone"],"jade")
+        self.assertEqual(reopened.collector.status()["pending_tone"],"wood")
 
     def test_filter_popups(self):
         win = self.win

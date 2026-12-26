@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import call, patch
 from pathlib import Path
 
 from app import create_app
@@ -89,6 +90,17 @@ class JournalTest(unittest.TestCase):
         capture.stop()
         capture.consume({"item":other,"reward":True})
         self.assertEqual(len(self.client.get("/api/records").json), 1)
+
+    @patch("collector.play_tone")
+    def test_tones_only_for_new_captures(self,play):
+        capture = self.client.application.extensions["collector"]
+        capture.status(saved_tone="jade",pending_tone="wood")
+        for aid,reward in ((15001,True),(15007,False),(15002,True)):
+            capture.status(sound=aid!=15002)
+            for _ in range(3):
+                capture.consume(dict(item=dict(flower(),setId=aid,warning=""),reward=reward))
+        self.assertEqual(play.call_args_list,[call("jade"),call("wood")])
+        self.assertEqual(capture.status()["saved"],2)
 
     def test_good(self):
         raw = dict(setKey="GladiatorsFinale",slotKey="flower",mainStatKey="hp",rarity=5,level=0,

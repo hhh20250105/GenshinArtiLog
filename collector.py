@@ -10,6 +10,7 @@ from time import monotonic
 from uuid import uuid4
 
 from catalog import BY_ID, valid_item
+from notification_sounds import play_tone
 
 
 def signature(row):
@@ -99,12 +100,9 @@ class Collector:
             self.state[mode] += 1
             self.state["revision"] += 1
             self.status(message=("已入库" if mode=="saved" else "待确认")+" · "+name)
-            if self.state["sound"] and sys.platform=="win32":
-                import winsound
-                try:
-                    winsound.MessageBeep(winsound.MB_OK)
-                except RuntimeError:
-                    logging.warning("Notification sound unavailable")
+            tone = self.state.get(mode+"_tone","system") if self.state["sound"] else None
+        if tone:
+            play_tone(tone)
 
     def _run(self):
         try:

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from catalog import ROOT, BY_ID, SETS, SLOTS, STATS, MAINS, SUBS, difference, valid_item
 from collector import Collector, signature
-from desktop_widgets import Combo, Editor, Pages, STYLE, Switch, art, button, date_input, icon, label, options, subtext
+from desktop_widgets import Combo, Editor, Pages, STYLE, Switch, ToneDialog, art, button, date_input, icon, label, options, subtext
 from artifact_views import Detail, Inventory, Slots, SOURCES, emblem, name as piece
 import journal_store as store
 
@@ -239,6 +239,8 @@ class Desktop(QMainWindow):
             self.collector.status(**{key:box.isChecked()})
             box.toggled.connect(lambda value,k=key:self.preference(k,value))
             capture.addWidget(box)
+        self.apply_tones()
+        capture.addWidget(button("Volume2","提示音设置",self.configure_tones,tool=True))
         layout.addWidget(frame)
         self.tabs.currentChanged.connect(self.render)
         QShortcut(QKeySequence.Paste,self,activated=self.paste)
@@ -250,6 +252,20 @@ class Desktop(QMainWindow):
     def preference(self,key,value):
         self.collector.status(**{key:value})
         self.settings.setValue(key,value)
+
+    def apply_tones(self):
+        self.saved_tone = self.settings.value("saved_tone","system",type=str)
+        self.pending_tone = self.settings.value("pending_tone","same",type=str)
+        pending = self.saved_tone if self.pending_tone=="same" else self.pending_tone
+        self.collector.status(saved_tone=self.saved_tone,pending_tone=pending)
+
+    def configure_tones(self):
+        dialog = ToneDialog(self,self.saved_tone,self.pending_tone)
+        if dialog.exec():
+            self.settings.setValue("saved_tone",dialog.saved.currentData())
+            self.settings.setValue("pending_tone",dialog.pending.currentData())
+            self.apply_tones()
+        dialog.deleteLater()
 
     def toggle(self):
         if self.collector.status()["running"]:
@@ -527,6 +543,7 @@ class Desktop(QMainWindow):
             action.setChecked(box.isChecked())
             action.toggled.connect(box.setChecked)
             box.toggled.connect(action.setChecked)
+        menu.addAction(icon("Volume2"),"提示音设置",self.configure_tones)
         menu.addSeparator()
         menu.addAction(icon("Power"),"退出手记",QApplication.quit)
         self.tray.setContextMenu(menu)
@@ -565,6 +582,8 @@ def main():
         from tempfile import TemporaryDirectory
         from recognize import read_image
         from game_window import find_game
+        from notification_sounds import EFFECTS, SOUND_DIR, valid_wav
+        assert all(valid_wav(SOUND_DIR/(tone+".wav")) for tone in EFFECTS)
         with TemporaryDirectory() as folder:
             win = Desktop(Path(folder)/"test.sqlite3")
             win.install_tray()

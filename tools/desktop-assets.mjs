@@ -8,6 +8,6 @@ function svg([tag,attributes,children=[]]){
 const names=['MonitorPlay','Square','Plus','Download','ImagePlus','ChartNoAxesCombined',
   'GitCompareArrows','Pencil','Trash2','Check','Sparkles','Inbox','List','CircleCheck',
   'Power','Layers','FilterX','Crosshair','ListPlus','Settings2','PanelBottomClose','ChevronDown',
-  'LayoutGrid','BookOpen','CircleAlert'];
+  'LayoutGrid','BookOpen','CircleAlert','Volume2','FolderOpen','Play'];
 writeFileSync('static/desktop-icons.json', JSON.stringify(Object.fromEntries(
   names.map(name=>[name,svg(lucide[name])])),null,2)+'\n');

@@ -1,15 +1,17 @@
 from functools import lru_cache
 import json
+from pathlib import Path
 
 from PySide6.QtCore import QDate, QEasingCurve, QPoint, QRectF, QSize, Qt, QVariantAnimation
 from PySide6.QtGui import QColor, QDoubleValidator, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QFormLayout, QGridLayout, QTabBar,
+    QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QFileDialog, QFormLayout, QGridLayout, QTabBar,
     QHBoxLayout, QLabel, QLineEdit, QListView, QMessageBox, QPushButton, QStyle,
     QStyledItemDelegate, QToolButton, QVBoxLayout,
 )
 
 from catalog import ROOT, BY_ID, SETS, SLOTS, MAINS, STATS, SUBS, valid_item
+from notification_sounds import EFFECTS, play_tone, valid_wav
 
 ICONS = json.loads((ROOT / "static/desktop-icons.json").read_text(encoding="utf-8"))
 STYLE = """
@@ -293,6 +295,69 @@ def date_input(value):
     widget.setMaximumDate(QDate.currentDate())
     widget.setDisplayFormat("yyyy-MM-dd")
     return widget
+
+
+class ToneDialog(QDialog):
+    def __init__(self,parent,saved,pending):
+        super().__init__(parent)
+        self.setWindowTitle("提示音设置")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(22,20,22,18)
+        layout.setSpacing(18)
+        layout.addWidget(label("采集提示音","brand"))
+        rows = QGridLayout()
+        rows.setHorizontalSpacing(10)
+        rows.setVerticalSpacing(12)
+        self.saved,self.pending = Combo(),Combo()
+        for i,(title,box,tone) in enumerate((("自动入库",self.saved,saved),("待确认",self.pending,pending))):
+            box.setFixedWidth(210)
+            box.setAccessibleName(title+"音效")
+            if box is self.pending:
+                box.addItem("跟随自动入库","same")
+            box.addItem("系统默认","system")
+            for key,name in EFFECTS.items():
+                box.addItem(name,key)
+            if Path(tone).is_absolute():
+                self.custom(box,tone)
+            else:
+                box.setCurrentIndex(max(0,box.findData(tone)))
+            rows.addWidget(label(title),i,0)
+            rows.addWidget(box,i,1)
+            rows.addWidget(button("FolderOpen","选择本地 WAV 文件",lambda _,b=box:self.choose(b),tool=True),i,2)
+            rows.addWidget(button("Play","试听"+title+"音效",lambda _,b=box:self.preview(b),tool=True),i,3)
+        layout.addLayout(rows)
+        footer = QHBoxLayout()
+        footer.addStretch()
+        cancel = QPushButton("取消")
+        cancel.clicked.connect(self.reject)
+        footer.addWidget(cancel)
+        save = button("Check","保存",self.accept,True)
+        save.setDefault(True)
+        footer.addWidget(save)
+        layout.addLayout(footer)
+
+    def custom(self,box,filename):
+        last = box.count()-1
+        if Path(box.itemData(last)).is_absolute():
+            box.removeItem(last)
+        name = box.fontMetrics().elidedText(Path(filename).name,Qt.ElideMiddle,152)
+        box.addItem(name,filename)
+        box.setItemData(box.count()-1,filename,Qt.ToolTipRole)
+        box.setCurrentIndex(box.count()-1)
+
+    def choose(self,box):
+        filename,_ = QFileDialog.getOpenFileName(self,"选择提示音","","WAV 音频 (*.wav)")
+        if not filename:
+            return
+        if not valid_wav(filename):
+            QMessageBox.warning(self,"无法使用提示音","请选择 5 秒以内的单声道或双声道 PCM WAV（8 或 16 位）。")
+            return
+        self.custom(box,filename)
+
+    def preview(self,box):
+        tone = box.currentData()
+        if not play_tone(self.saved.currentData() if tone=="same" else tone):
+            QMessageBox.warning(self,"试听失败","所选音效不可用，请检查文件或系统声音设置。")
 
 
 def subtext(subs):
